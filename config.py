@@ -1,7 +1,7 @@
 import json
 import os
 from typing import Any
-from checklist import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 
 config_path = os.path.expanduser('~/storage-api.json')
@@ -29,10 +29,11 @@ class Config(BaseModel):
 
 
 class ConfigManager(Config):
-    """
-    Наследник Config, который умеет загружать/сохранять себя из JSON.
-    Все поля доступны напрямую: config.issuer, config.db_host и т.д.
-    """
+    _is_loaded: bool = PrivateAttr(default=False)
+
+    @property
+    def is_loaded(self) -> bool:
+        return self._is_loaded
 
     def __init__(self, config_path: str | None = config_path, **data: Any) -> None:
         if config_path is None:
@@ -45,29 +46,33 @@ class ConfigManager(Config):
                 loaded = json.load(file)
             print(f"Config loaded from: {config_path}")
         except FileNotFoundError:
-            print(f"Config file not found at {config_path}, created new file")
-        except json.JSONDecodeError as e:
-            print(f"Invalid JSON in config file at {config_path}: {e}")
-
-        if loaded is None:
             super().__init__(**data)
             self._save_config(config_path)
+            self._is_loaded = True
+            print(f"Config file not found at {config_path}, created new file")
+            return
+        except json.JSONDecodeError as e:
+            super().__init__(**data)
+            print(f"Invalid JSON in config file at {config_path}: {e}")
             return
 
-        # Дополняем недостающие поля значениями по умолчанию
-        defaults = Config().model_dump()
-        missing = [k for k, v in defaults.items(
-        ) if k not in loaded or loaded[k] is None]
-        if missing:
-            print(f"Missing required fields from config: {', '.join(missing)}")
-            print("Added missing fields with default values")
-            for k in missing:
-                loaded[k] = defaults[k]
+        if loaded:
+            # Дополняем недостающие поля значениями по умолчанию
+            defaults = Config().model_dump()
+            missing = [k for k, v in defaults.items(
+            ) if k not in loaded or loaded[k] is None]
+            if missing:
+                print(
+                    f"Missing required fields from config: {', '.join(missing)}")
+                print("Added missing fields with default values")
+                for k in missing:
+                    loaded[k] = defaults[k]
 
-        super().__init__(**loaded)
+            super().__init__(**loaded)
+            self._is_loaded = True
 
-        if missing:
-            self._save_config(config_path)
+            if missing:
+                self._save_config(config_path)
 
     def _save_config(self, config_path: str) -> None:
         try:

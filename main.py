@@ -1,8 +1,9 @@
 import asyncio
+import index
+import httpx2
 from contextlib import asynccontextmanager
 from typing import Any
 from fastapi.templating import Jinja2Templates
-import httpx2
 from minio.sse import SseCustomerKey
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
@@ -10,7 +11,7 @@ from pydantic import BaseModel
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import OperationalError
 from checklist import get_checklist
-import index
+from models import CollectionInfo, FileType
 from s3_client import S3Client
 from policy import create_policy_to_all, create_policy_to_user
 from database import MainDatabase
@@ -354,6 +355,30 @@ async def upload_file(file: UploadFile, collection_id: int, path: str = '/', arc
         )
 
 
+@app.post('/collections/{collection_id}/indexing')  # access+
+async def indexing_collection(collection_id: int, session: dict = Depends(get_current_user)) -> str | None:
+    access = [1]
+    access_type = database.get_type_access(collection_id, session['user_id'])
+    if access_type in access:
+        try:
+            key = session['user_key']
+            collection_key = database.get_collection_key(
+                collection_id, session['user_id'], key)
+            collection_name = database.get_collection_name(collection_id)
+            await index.indexing_collection(collection_id, collection_name, jwt_token=session['jwt_tokens']['minio'], encryption_key=collection_key, path='/')
+        except Exception as error:
+            database.add_log('indexing_collection', 500, {
+                'error': str(error)}, user_id=session['user_id'], collection_id=collection_id)
+            raise error
+    else:
+        database.add_log(
+            'indexing_collection', 403, {'error': f'{access_type} not in {access}'}, user_id=session['user_id'], collection_id=collection_id)
+        raise HTTPException(
+            status_code=403,
+            detail='No access'
+        )
+
+
 @app.post('/collections/create')  # safe+ logs+
 async def create_collection(name: str, session: dict = Depends(get_current_user)) -> int:
     try:
@@ -672,19 +697,26 @@ async def get_history_collection(collection_id: int, session: dict = Depends(get
 
 
 @app.patch('/collections/{collection_id}/info')  # safe+ logs+
-async def change_collection_info(collection_id: int, data: dict, session: dict = Depends(get_current_user)):
+async def change_collection_info(collection_id: int, data: CollectionInfo, session: dict = Depends(get_current_user)) -> None:
     access = [1]
     if database.get_type_access(collection_id, session['user_id']) in access:
         try:
-            data['collection_id'] = collection_id
-            data['collection_name'] = database.get_collection_name(
+            data.collection_id = collection_id
+            data.collection_name = database.get_collection_name(
                 collection_id)
-            await opensearch.update_document(collection_id, data)
+            file_types = database.get_file_types()
+            known_types = {ft.name for ft in file_types}
+            missing = set(data.file_types) - known_types
+            if missing:
+                raise HTTPException(
+                    409, f"Unknown file type names: {sorted(missing)}")
+
+            await opensearch.update_document(collection_id, data.model_dump())
             database.add_log('change_collection_info', 200, None,
                              user_id=session['user_id'], collection_id=collection_id)
         except Exception as error:
             database.add_log('change_collection_info', 500, {'error': str(
-                error), 'data': data}, user_id=session['user_id'], collection_id=collection_id)
+                error), 'data': data.model_dump()}, user_id=session['user_id'], collection_id=collection_id)
             raise error
     else:
         raise HTTPException(
@@ -694,11 +726,13 @@ async def change_collection_info(collection_id: int, data: dict, session: dict =
 
 
 @app.get('/collections/{collection_id}/info')  # safe+ logs+
-async def get_collection_info(collection_id: int, session: dict = Depends(get_current_user)) -> dict | None:
+async def get_collection_info(collection_id: int, session: dict = Depends(get_current_user)) -> CollectionInfo | None:
     access = [1, 2, 3, 4]
     if database.get_type_access(collection_id, session['user_id']) in access:
         try:
-            return await opensearch.get_document(collection_id)
+            collection_info: dict[str, Any] | None = await opensearch.get_document(collection_id)
+            if collection_info:
+                return CollectionInfo(**collection_info)
         except Exception as error:
             database.add_log('get_collection_info', 500, {'error': str(
                 error)}, user_id=session['user_id'], collection_id=collection_id)
@@ -708,6 +742,16 @@ async def get_collection_info(collection_id: int, session: dict = Depends(get_cu
             status_code=403,
             detail='No access'
         )
+
+
+@app.get('/file_types')  # safe+ logs+
+async def get_file_types(session: dict = Depends(get_current_user)) -> list[FileType]:
+    try:
+        return database.get_file_types()
+    except Exception as error:
+        database.add_log('get_file_types', 500, {
+                         'error': str(error)}, user_id=session['user_id'])
+        raise error
 
 
 # safe+ logs+

@@ -1,3 +1,5 @@
+from typing import Any
+
 from opensearchpy import NotFoundError, AsyncOpenSearch
 from config import config
 
@@ -78,7 +80,7 @@ class OpenSearchManager:
                 body={'backend_roles': [role_name]}
             )
 
-    async def get_document(self, doc_id: int | str, index_name: str = config.opensearch_collections_index) -> dict | None:
+    async def get_document(self, doc_id: int | str, index_name: str = config.opensearch_collections_index) -> dict[str, Any] | None:
         async with AsyncOpenSearch(
             hosts=[{'host': self.host, 'port': self.port}],
             http_compress=True,

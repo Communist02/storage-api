@@ -7,6 +7,7 @@ import secrets
 import crypt
 from config import config
 from sqlalchemy.exc import IntegrityError
+from models import FileType
 
 
 class Base(DeclarativeBase):
@@ -756,6 +757,15 @@ class MainDatabase:
                 ).values(key=None)
             session.execute(query)
             session.commit()
+
+    def get_file_types(self) -> list[FileType]:
+        with Session(self.engine) as session:
+            query = select(func.auth.get_keys().table_valued('name', 'title', 'description'))
+            result = (session.execute(query)).fetchall()
+            file_types = []
+            for file_type in result:
+                file_type.append(FileType(name=file_type.name, title=file_type.title, description=file_type.description))
+            return file_types
 
     def get_status(self) -> dict:
         with Session(self.engine) as session:
