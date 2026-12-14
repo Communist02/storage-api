@@ -355,30 +355,6 @@ async def upload_file(file: UploadFile, collection_id: int, path: str = '/', arc
         )
 
 
-@app.post('/collections/{collection_id}/indexing')  # access+
-async def indexing_collection(collection_id: int, session: dict = Depends(get_current_user)) -> str | None:
-    access = [1]
-    access_type = database.get_type_access(collection_id, session['user_id'])
-    if access_type in access:
-        try:
-            key = session['user_key']
-            collection_key = database.get_collection_key(
-                collection_id, session['user_id'], key)
-            collection_name = database.get_collection_name(collection_id)
-            await index.indexing_collection(collection_id, collection_name, jwt_token=session['jwt_tokens']['minio'], encryption_key=collection_key, path='/')
-        except Exception as error:
-            database.add_log('indexing_collection', 500, {
-                'error': str(error)}, user_id=session['user_id'], collection_id=collection_id)
-            raise error
-    else:
-        database.add_log(
-            'indexing_collection', 403, {'error': f'{access_type} not in {access}'}, user_id=session['user_id'], collection_id=collection_id)
-        raise HTTPException(
-            status_code=403,
-            detail='No access'
-        )
-
-
 @app.post('/collections/create')  # safe+ logs+
 async def create_collection(name: str, session: dict = Depends(get_current_user)) -> int:
     try:
@@ -706,7 +682,7 @@ async def change_collection_info(collection_id: int, data: CollectionInfo, sessi
                 collection_id)
             file_types = database.get_file_types()
             known_types = {ft.name for ft in file_types}
-            missing = set(data.file_types) - known_types
+            missing = {ft.name for ft in data.file_types} - known_types
             if missing:
                 raise HTTPException(
                     409, f"Unknown file type names: {sorted(missing)}")
@@ -851,6 +827,30 @@ async def indexing_file(collection_id: int, path: str, session: dict = Depends(g
     else:
         database.add_log(
             'index_file', 403, {'error': f'{access_type} not in {access}', 'path': path}, user_id=session['user_id'], collection_id=collection_id)
+        raise HTTPException(
+            status_code=403,
+            detail='No access'
+        )
+
+
+@app.post('/collections/{collection_id}/indexing')  # access+
+async def indexing_collection(collection_id: int, session: dict = Depends(get_current_user)) -> str | None:
+    access = [1]
+    access_type = database.get_type_access(collection_id, session['user_id'])
+    if access_type in access:
+        try:
+            key = session['user_key']
+            collection_key = database.get_collection_key(
+                collection_id, session['user_id'], key)
+            collection_name = database.get_collection_name(collection_id)
+            await index.indexing_collection(collection_id, collection_name, jwt_token=session['jwt_tokens']['minio'], encryption_key=collection_key, path='/')
+        except Exception as error:
+            database.add_log('indexing_collection', 500, {
+                'error': str(error)}, user_id=session['user_id'], collection_id=collection_id)
+            raise error
+    else:
+        database.add_log(
+            'indexing_collection', 403, {'error': f'{access_type} not in {access}'}, user_id=session['user_id'], collection_id=collection_id)
         raise HTTPException(
             status_code=403,
             detail='No access'
