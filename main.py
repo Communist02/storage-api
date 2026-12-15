@@ -687,7 +687,7 @@ async def change_collection_info(collection_id: int, data: CollectionInfo, sessi
                 raise HTTPException(
                     409, f"Unknown file type names: {sorted(missing)}")
 
-            await opensearch.update_document(collection_id, data.model_dump())
+            await opensearch.update_document(collection_id, data.model_dump(), config.opensearch_collections_index)
             database.add_log('change_collection_info', 200, None,
                              user_id=session['user_id'], collection_id=collection_id)
         except Exception as error:
@@ -706,7 +706,7 @@ async def get_collection_info(collection_id: int, session: dict = Depends(get_cu
     access = [1, 2, 3, 4]
     if database.get_type_access(collection_id, session['user_id']) in access:
         try:
-            collection_info: dict[str, Any] | None = await opensearch.get_document(collection_id)
+            collection_info: dict[str, Any] | None = await opensearch.get_document(collection_id, config.opensearch_collections_index)
             if collection_info:
                 return CollectionInfo(**collection_info)
         except Exception as error:
@@ -843,7 +843,7 @@ async def indexing_collection(collection_id: int, session: dict = Depends(get_cu
             collection_key = database.get_collection_key(
                 collection_id, session['user_id'], key)
             collection_name = database.get_collection_name(collection_id)
-            await index.indexing_collection(collection_id, collection_name, jwt_token=session['jwt_tokens']['minio'], encryption_key=collection_key, path='/')
+            await index.indexing_collection(collection_id, collection_name, jwt_token=session['jwt_tokens']['minio'], encryption_key=collection_key, path='/', is_force=False)
         except Exception as error:
             database.add_log('indexing_collection', 500, {
                 'error': str(error)}, user_id=session['user_id'], collection_id=collection_id)

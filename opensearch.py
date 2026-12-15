@@ -16,7 +16,7 @@ class OpenSearchManager:
 
     # Не работает
 
-    async def create_index(self, index_name: str = config.opensearch_collections_index):
+    async def create_index(self, index_name: str):
         async with AsyncOpenSearch(
             hosts=[{'host': self.host, 'port': self.port}],
             http_compress=True,
@@ -29,7 +29,7 @@ class OpenSearchManager:
             response = await client.indices.create(
                 index=index_name)
 
-    async def update_document(self, doc_id: int, document: dict, index_name: str = config.opensearch_collections_index):
+    async def update_document(self, doc_id: int, document: dict, index_name: str):
         async with AsyncOpenSearch(
             hosts=[{'host': self.host, 'port': self.port}],
             http_compress=True,
@@ -46,7 +46,7 @@ class OpenSearchManager:
                 refresh=True,
             )
 
-    async def delete_document(self, doc_id: int, index_name: str = config.opensearch_collections_index):
+    async def delete_document(self, doc_id: int, index_name: str):
         async with AsyncOpenSearch(
             hosts=[{'host': self.host, 'port': self.port}],
             http_compress=True,
@@ -80,7 +80,7 @@ class OpenSearchManager:
                 body={'backend_roles': [role_name]}
             )
 
-    async def get_document(self, doc_id: int | str, index_name: str = config.opensearch_collections_index) -> dict[str, Any] | None:
+    async def get_document(self, doc_id: int | str, index_name: str) -> dict[str, Any] | None:
         async with AsyncOpenSearch(
             hosts=[{'host': self.host, 'port': self.port}],
             http_compress=True,
